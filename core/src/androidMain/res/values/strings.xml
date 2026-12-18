@@ -200,6 +200,16 @@
     <string name="api_server_star">Star</string>
     <string name="api_server_hint">Star is a separate server for subscribers, usually faster and less busy.</string>
     <string name="api_server_locked">The Star server is available with a Star subscription</string>
+    <string name="connection_mode">Connection mode</string>
+    <string name="connection_mode_direct">Direct</string>
+    <string name="connection_mode_relay">Relay</string>
+    <string name="connection_mode_hint">Direct connects to SoundCloud without using relay services.</string>
+    <string name="direct_soundcloud_login">Sign in to SoundCloud</string>
+    <string name="direct_soundcloud_logout">Disconnect SoundCloud</string>
+    <string name="direct_soundcloud_logged_in">SoundCloud browser login is stored on this device.</string>
+    <string name="direct_soundcloud_login_required">Sign in to load likes and your playlists.</string>
+    <string name="direct_soundcloud_connected">SoundCloud is reachable</string>
+    <string name="direct_soundcloud_unavailable">SoundCloud could not be reached</string>
     <string name="link_expired">The code has expired or was already used. Generate a new one</string>
     <string name="theme_share">Themes</string>
     <string name="theme_share_hint">Import and export themes as a single file</string>

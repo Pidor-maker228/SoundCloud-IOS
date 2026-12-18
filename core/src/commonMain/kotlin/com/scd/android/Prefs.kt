@@ -145,6 +145,8 @@ object Prefs {
         private set
     var anonFallback by mutableStateOf(true)
         private set
+    var directSoundCloud by mutableStateOf(true)
+        private set
     var downloadQuality by mutableStateOf(QUALITY_AUTO)
         private set
     val downloadHq: Boolean get() = downloadQuality != QUALITY_SQ
@@ -271,6 +273,7 @@ object Prefs {
         themeFontName = if (themeFontPath != null) sp.getString("theme_font_name", "") ?: "" else ""
         apiStar = sp.getBoolean("api_star", true)
         anonFallback = sp.getBoolean("anon_fallback", true)
+        directSoundCloud = sp.getBoolean("direct_soundcloud", true)
         downloadQuality = DownloadQuality.restore(sp.getString("download_quality", null), sp.getBoolean("download_hq", true))
         autoCacheLikes = sp.getBoolean("auto_cache_likes", false)
         eqEnabled = sp.getBoolean("eq_enabled", false)
@@ -434,8 +437,14 @@ object Prefs {
     }
 
     fun changeScWebToken(value: String) {
-        scWebToken = value.trim()
+        val next = value.trim()
+        if (scWebToken == next) return
+        scWebToken = next
         sp.edit().putString("sc_web_token", scWebToken).apply()
+        Likes.reset()
+        Library.reset()
+        LibraryPages.clear()
+        SessionGuard.refreshAuthState()
     }
 
     fun changeLauncherIcon(value: String) {
@@ -578,6 +587,13 @@ object Prefs {
     fun changeAnonFallback(value: Boolean) {
         anonFallback = value
         sp.edit().putBoolean("anon_fallback", value).apply()
+    }
+
+    fun changeDirectSoundCloud(value: Boolean) {
+        if (directSoundCloud == value) return
+        directSoundCloud = value
+        sp.edit().putBoolean("direct_soundcloud", value).apply()
+        SessionGuard.refreshAuthState()
     }
 
     fun changeAutoCacheLikes(value: Boolean) {

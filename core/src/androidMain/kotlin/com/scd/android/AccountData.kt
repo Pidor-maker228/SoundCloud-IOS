@@ -13,6 +13,7 @@ object AccountData {
             controller?.clearMediaItems()
         }
         Api.storeSession(context, null)
+        Prefs.changeScWebToken("")
         Prefs.saveUsername(null)
         Prefs.saveAvatar(null)
         Prefs.saveUserUrn(null)

@@ -348,6 +348,10 @@ actual object Downloads {
     }
 
     private fun candidates(track: Track): Sequence<Pair<String, String>> = sequence {
+        if (Prefs.directSoundCloud) {
+            ScAnon.sourceUrl(track.urn)?.let { yield(it to "SQ") }
+            return@sequence
+        }
         val gp = track.goPlus
         val wanted = QualityLadder.downloadWanted()
         val hq = wanted != Quality.SQ

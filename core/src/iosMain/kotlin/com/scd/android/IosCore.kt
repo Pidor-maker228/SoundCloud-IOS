@@ -55,6 +55,7 @@ object IosCore {
             Prefs.setSpotifyPkce("", "")
             Prefs.changeYtCookies("")
             Prefs.changeYmToken("")
+            Prefs.changeScWebToken("")
             listOf(ExternalAccounts.SPOTIFY, ExternalAccounts.YOUTUBE, ExternalAccounts.YANDEX).forEach(ExternalAccounts::forget)
             FeedCache.clear()
             PlaylistArt.clear()

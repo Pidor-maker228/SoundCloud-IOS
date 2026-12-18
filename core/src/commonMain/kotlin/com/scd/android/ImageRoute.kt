@@ -17,6 +17,7 @@ object ImageRoute {
     fun proxied(url: String): Boolean = url.substringAfter("://").substringBefore('/').substringBefore(':').endsWith("sndcdn.com")
 
     fun candidates(target: String, encoded: String): List<String> {
+        if (Prefs.directSoundCloud) return listOf(target)
         val now = nowMillis()
         val hosts = (listOf(Endpoints.imageBase) + Endpoints.imageHosts).distinct()
         val (live, cooling) = locked(lock) { hosts.partition { now - (down[it] ?: 0L) >= COOL_MS } }

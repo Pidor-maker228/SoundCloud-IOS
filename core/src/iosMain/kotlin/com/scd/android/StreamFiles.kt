@@ -105,11 +105,17 @@ object StreamFiles {
     }
 
     private fun streamUrls(track: Track): List<String> =
-        ((if (Prefs.star) Endpoints.serviceHosts("stream-star") else emptyList()) + Endpoints.serviceHosts("stream"))
+        if (Prefs.directSoundCloud) emptyList()
+        else ((if (Prefs.star) Endpoints.serviceHosts("stream-star") else emptyList()) + Endpoints.serviceHosts("stream"))
             .map { "$it/stream/${formEncode(track.urn)}" }
 
     suspend fun fetchFor(track: Track, above: Quality, wanted: Quality): QualityAudio? = withContext(IoDispatcher) {
         if (Prefs.offline || !isScUrn(track.urn)) return@withContext null
+        if (Prefs.directSoundCloud) {
+            val url = ScAnon.sourceUrl(track.urn) ?: return@withContext null
+            val bytes = source(url) ?: return@withContext null
+            return@withContext prepare(track, bytes)?.let { QualityAudio(it, Quality.SQ) }
+        }
         qualityFetcher(track).fetch(streamUrls(track), storageUrls(track.urn), Quality.parse(track.scdMeta?.storage_quality), wanted, above)
     }
 
@@ -150,6 +156,12 @@ object StreamFiles {
         val tier = QualityLadder.allowed(QualityLadder.wanted())
         if (!isScUrn(track.urn) || Prefs.offline || Prefs.eqEnabled ||
             (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && Prefs.pitchSemitones != 0f)) return@withContext null
+        if (Prefs.directSoundCloud) {
+            val source = ScAnon.sourceUrl(track.urn) ?: return@withContext null
+            val target = if (HlsSource.isHls(source)) HlsSource.manifest(source) else source
+            val url = NSURL.URLWithString(target) ?: return@withContext null
+            return@withContext url to Quality.SQ
+        }
         val endpoint = streamUrls(track).firstOrNull() ?: return@withContext null
         val metadataUrl = QualityLadder.tierUrl(endpoint.replaceFirst("/stream/", "/download/"), tier)
         val (resolved, headers) = Api.authorizedHeaders(metadataUrl)
@@ -185,6 +197,12 @@ object StreamFiles {
             return@withContext YouTubeImport.fetch(track)?.let { prepare(track, it) }?.let { QualityAudio(it, Quality.SQ) }
         }
         val started = nowMillis()
+        if (Prefs.directSoundCloud && isScUrn(track.urn)) {
+            val url = ScAnon.sourceUrl(track.urn)
+            val audio = url?.let { source(it) }?.let { prepare(track, it) }?.let { QualityAudio(it, Quality.SQ) }
+            audio?.let { Logs.add("stream", "${track.title.take(24)}: SQ ${it.bytes.size / 1024}K in ${(nowMillis() - started) / 1000}s") }
+            return@withContext audio
+        }
         val got = qualityFetcher(track).fetch(streamUrls(track), storageUrls(track.urn), Quality.parse(track.scdMeta?.storage_quality), wanted)
             ?: if (isScUrn(track.urn)) {
                 val url = try { ScAnon.sourceUrl(track.urn) }

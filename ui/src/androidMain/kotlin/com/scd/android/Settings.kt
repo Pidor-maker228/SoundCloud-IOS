@@ -1081,23 +1081,34 @@ actual fun SettingsScreen(
 @Composable
 private fun NetworkSection() {
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { StorageHealth.check() }
     SettingSwitch(
-        stringResource(R.string.storage_first),
-        stringResource(R.string.storage_first_hint),
-        Prefs.storageFirst,
-    ) { Prefs.changeStorageFirst(it) }
-    Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.relay_title), modifier = Modifier.settingsAnchor(stringResource(R.string.relay_title)), fontWeight = FontWeight.Medium)
-    Text(
-        stringResource(R.string.relay_hint),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Spacer(Modifier.height(8.dp))
-    NetworkNodes { scope.launch { StorageHealth.check() } }
-    Spacer(Modifier.height(16.dp))
-    StorageStatusBlock()
+        stringResource(R.string.connection_mode),
+        stringResource(R.string.connection_mode_hint),
+        Prefs.directSoundCloud,
+    ) {
+        Prefs.changeDirectSoundCloud(it)
+        if (!it) scope.launch { Endpoints.probeAll(); StorageHealth.check() }
+    }
+    if (!Prefs.directSoundCloud) {
+        LaunchedEffect(Prefs.directSoundCloud) { StorageHealth.check() }
+        Spacer(Modifier.height(12.dp))
+        SettingSwitch(
+            stringResource(R.string.storage_first),
+            stringResource(R.string.storage_first_hint),
+            Prefs.storageFirst,
+        ) { Prefs.changeStorageFirst(it) }
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.relay_title), modifier = Modifier.settingsAnchor(stringResource(R.string.relay_title)), fontWeight = FontWeight.Medium)
+        Text(
+            stringResource(R.string.relay_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(8.dp))
+        NetworkNodes { scope.launch { StorageHealth.check() } }
+        Spacer(Modifier.height(16.dp))
+        StorageStatusBlock()
+    }
 }
 
 @Composable

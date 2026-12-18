@@ -18,7 +18,7 @@ object Library {
     @kotlin.concurrent.Volatile private var likedSnapshot: LikedSnapshot? = null
 
     internal fun recentLikes(): List<Track>? = likedSnapshot?.takeIf {
-        it.session == Api.sessionId && it.savedAt.elapsedNow().inWholeSeconds < 15
+        it.session == Api.libraryCacheKey() && it.savedAt.elapsedNow().inWholeSeconds < 15
     }?.let { Likes.visible(it.tracks) }
 
     fun reset() {
@@ -30,7 +30,7 @@ object Library {
 
     suspend fun refreshProfile(offline: Boolean) {
         runCatching { Api.authStatus() }.onSuccess {
-            if (!it.authenticated && !offline) {
+            if (!it.authenticated && !offline && !Prefs.directSoundCloud) {
                 SessionState.markExpired()
             } else if (!it.username.isNullOrEmpty()) {
                 Prefs.saveUsername(it.username)
@@ -46,14 +46,14 @@ object Library {
     }
 
     suspend fun loadSoundprint() {
-        val session = Api.sessionId ?: return
+        val session = Api.libraryCacheKey() ?: return
         val cached = mutableListOf<Track>()
         for (p in 0 until 6) {
             val batch = cachedPage(LibraryPages.ListKind.LIKES, p) ?: break
             cached += batch.tracks
             if (!batch.more) break
         }
-        if (session != Api.sessionId) return
+        if (session != Api.libraryCacheKey()) return
         if (cached.isNotEmpty()) soundprint = Likes.visible(cached.distinctBy { it.urn }).take(300)
         if (!Prefs.offline && soundprint.isEmpty()) {
             runCatching { refreshLikes() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -73,9 +73,9 @@ object Library {
 
     private suspend fun cachedPage(kind: LibraryPages.ListKind, page: Int): LibraryPages.Page? {
         LibraryPages.read(kind, page)?.let { return it }
-        val sid = Api.sessionId ?: return null
+        val sid = Api.libraryCacheKey() ?: return null
         val previous = Api.cachedLibraryPage(kind, page, sid) ?: return null
-        if (sid != Api.sessionId) return null
+        if (sid != Api.libraryCacheKey()) return null
         LibraryPages.save(kind, page, previous.tracks, previous.more, sid)
         return previous
     }
@@ -95,15 +95,15 @@ object Library {
     }
 
     suspend fun refreshLikes(): List<Track> = likedGate.withLock {
-        val session = Api.sessionId ?: return@withLock emptyList()
+        val session = Api.libraryCacheKey() ?: return@withLock emptyList()
         recentLikes()?.let { return@withLock it }
         val since = Likes.snapshot()
         val tracks = linkedMapOf<String, Track>()
         var page = 0
         while (true) {
-            if (session != Api.sessionId || Prefs.offline) throw kotlinx.coroutines.CancellationException("Library changed")
+            if (session != Api.libraryCacheKey() || Prefs.offline) throw kotlinx.coroutines.CancellationException("Library changed")
             val batch = Api.likedTracks(page, fresh = true)
-            if (session != Api.sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
+            if (session != Api.libraryCacheKey()) throw kotlinx.coroutines.CancellationException("Session changed")
             check(batch.snapshotReady) { "Likes are still syncing" }
             val previousSize = tracks.size
             batch.collection.forEach { tracks.getOrPut(it.urn) { it } }
@@ -123,7 +123,7 @@ object Library {
         if (page == 0 && fresh && !offline) return refreshLikes() to false
         if (offline) {
             if (page != 0) return emptyList<Track>() to false
-            val session = Api.sessionId ?: return Likes.visible(Downloads.tracks().filter { Likes.isLiked(it.urn) }) to false
+            val session = Api.libraryCacheKey() ?: return Likes.visible(Downloads.tracks().filter { Likes.isLiked(it.urn) }) to false
             val tracks = linkedMapOf<String, Track>()
             var p = 0
             while (true) {
@@ -131,7 +131,7 @@ object Library {
                 cached.tracks.forEach { tracks.getOrPut(it.urn) { it } }
                 if (!cached.more || cached.tracks.isEmpty()) break
             }
-            if (session != Api.sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
+            if (session != Api.libraryCacheKey()) throw kotlinx.coroutines.CancellationException("Session changed")
             Likes.seed(tracks.values.toList())
             Downloads.tracks().filter { Likes.isLiked(it.urn) }.forEach { tracks.getOrPut(it.urn) { it } }
             return Likes.visible(tracks.values.toList()) to false
