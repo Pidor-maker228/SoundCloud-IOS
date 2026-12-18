@@ -146,6 +146,7 @@ object Endpoints {
     private class Volume(val bytes: Long?, val kbps: Long?, val tampered: Boolean)
 
     private suspend fun volume(node: String): Volume = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) return@withContext Volume(null, null, false)
         val req = HttpRequest(
             "https://${hostOf(node)}/probe?bytes=$PROBE_BYTES",
             profile = HttpProfile.VOLUME,
@@ -195,6 +196,7 @@ object Endpoints {
     }
 
     private suspend fun ping(node: String): Long? = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) return@withContext null
         var best: Long? = null
         repeat(3) {
             val ms = runCatching {
@@ -209,6 +211,10 @@ object Endpoints {
     }
 
     suspend fun measure(): List<NodeStatus> {
+        if (Prefs.directSoundCloud) {
+            statuses = emptyList()
+            return emptyList()
+        }
         measuring = true
         return try {
             val list = coroutineScope {
@@ -271,6 +277,7 @@ object Endpoints {
 
     private suspend fun topologyRelays(): List<String>? = withContext(IoDispatcher) {
         for (url in TOPOLOGY_URLS) {
+            if (Prefs.directSoundCloud) return@withContext null
             val nodes = runCatching {
                 val res = Http.engine.execute(HttpRequest(url, profile = HttpProfile.QUICK, forceNetwork = true))
                 if (!res.isSuccessful) null else {
@@ -286,6 +293,7 @@ object Endpoints {
     }
 
     private suspend fun relayAlive(n: Int): Boolean = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) return@withContext false
         runCatching {
             Http.engine.execute(HttpRequest("https://api.r$n.$RELAY_ZONE/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
@@ -315,6 +323,7 @@ object Endpoints {
     }
 
     private suspend fun healthy(base: String): Boolean = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) return@withContext false
         runCatching {
             Http.engine.execute(HttpRequest("$base/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
@@ -335,10 +344,13 @@ object Endpoints {
     }
 
     suspend fun probeAll() {
+        if (Prefs.directSoundCloud) return
         if (relayMode in ProRelay.nodes) return
         runCatching { discoverRelays() }
+        if (Prefs.directSoundCloud) return
         if (relayMode in ProRelay.nodes) return
         val list = measure()
+        if (Prefs.directSoundCloud) return
         if (relayMode in ProRelay.nodes) return
         val mode = relayMode
         val manual = mode != AUTO && list.any { it.node == mode }

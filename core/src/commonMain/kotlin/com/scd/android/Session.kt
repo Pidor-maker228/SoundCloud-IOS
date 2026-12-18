@@ -15,7 +15,11 @@ object SessionGuard {
         private set
 
     fun init() {
-        signedIn = Api.sessionId != null
+        refreshAuthState()
+    }
+
+    fun refreshAuthState() {
+        signedIn = Api.sessionId != null || (Prefs.directSoundCloud && Prefs.scWebToken.isNotBlank())
     }
 
     fun signIn(context: PlatformContext, sessionId: String) {

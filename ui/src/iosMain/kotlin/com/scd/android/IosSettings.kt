@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -267,17 +268,83 @@ internal fun Toggle(title: String, hint: String, value: Boolean, onChange: (Bool
 @Composable
 private fun NetworkPanel() {
     val p = LocalGlass.current
-    Panel {
-        if (Prefs.star) {
-            Label(stringResource(Res.string.api_server))
-            Choice(stringResource(Res.string.api_server_main), !Prefs.apiStar) { Prefs.changeApiStar(false) }
-            Choice(stringResource(Res.string.api_server_star), Prefs.apiStar) { Prefs.changeApiStar(true) }
+    val scope = rememberCoroutineScope()
+    var loginOpen by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var reachable by remember { mutableStateOf<Boolean?>(null) }
+    if (loginOpen) {
+        val title = stringResource(Res.string.direct_soundcloud_login)
+        val cancel = stringResource(Res.string.cancel)
+        DisposableEffect(Unit) {
+            val sheet = WebLoginSheet(title, title, cancel) { loginOpen = false }
+            var completed = false
+            sheet.onPage = { url ->
+                val host = url?.let(WebUrl::parse)?.host?.lowercase()
+                if (!completed && (host == "soundcloud.com" || host?.endsWith(".soundcloud.com") == true)) {
+                    sheet.soundCloudOAuthToken { token ->
+                        if (!completed && !token.isNullOrBlank()) {
+                            completed = true
+                            Prefs.changeScWebToken(token)
+                            loginOpen = false
+                            sheet.close()
+                        }
+                    }
+                }
+            }
+            sheet.open("https://soundcloud.com/signin")
+            onDispose { sheet.close() }
         }
-        Toggle(stringResource(Res.string.storage_first), stringResource(Res.string.storage_first_hint), Prefs.storageFirst) { Prefs.changeStorageFirst(it) }
     }
     Panel {
-        Text(stringResource(Res.string.relay_hint), style = GlassType.small, color = p.text2, modifier = Modifier.padding(16.dp))
-        NetworkNodes(showStorage = true)
+        Label(stringResource(Res.string.connection_mode))
+        Text(stringResource(Res.string.connection_mode_hint), style = GlassType.small, color = p.text2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        Choice(stringResource(Res.string.connection_mode_direct), Prefs.directSoundCloud) {
+            Prefs.changeDirectSoundCloud(true)
+            reachable = null
+        }
+        Choice(stringResource(Res.string.connection_mode_relay), !Prefs.directSoundCloud) {
+            Prefs.changeDirectSoundCloud(false)
+            reachable = null
+            scope.launch { runCatching { Endpoints.probeAll() } }
+        }
+    }
+    if (Prefs.directSoundCloud) {
+        Panel {
+            val hasToken = Prefs.scWebToken.isNotBlank()
+            IosRow(
+                if (hasToken) Res.drawable.ic_power else Res.drawable.ic_soundcloud,
+                stringResource(if (hasToken) Res.string.direct_soundcloud_logout else Res.string.direct_soundcloud_login),
+                stringResource(if (hasToken) Res.string.direct_soundcloud_logged_in else Res.string.direct_soundcloud_login_required),
+            ) {
+                if (hasToken) Prefs.changeScWebToken("") else loginOpen = true
+            }
+            if (checking) {
+                CircularProgressIndicator(Modifier.padding(12.dp))
+            } else {
+                IosRow(Res.drawable.ic_refresh, stringResource(Res.string.relay_measure)) {
+                    scope.launch {
+                        checking = true
+                        try { reachable = Api.healthOk() } finally { checking = false }
+                    }
+                }
+                reachable?.let {
+                    Hint(stringResource(if (it) Res.string.direct_soundcloud_connected else Res.string.direct_soundcloud_unavailable))
+                }
+            }
+        }
+    } else {
+        Panel {
+            if (Prefs.star) {
+                Label(stringResource(Res.string.api_server))
+                Choice(stringResource(Res.string.api_server_main), !Prefs.apiStar) { Prefs.changeApiStar(false) }
+                Choice(stringResource(Res.string.api_server_star), Prefs.apiStar) { Prefs.changeApiStar(true) }
+            }
+            Toggle(stringResource(Res.string.storage_first), stringResource(Res.string.storage_first_hint), Prefs.storageFirst) { Prefs.changeStorageFirst(it) }
+        }
+        Panel {
+            Text(stringResource(Res.string.relay_hint), style = GlassType.small, color = p.text2, modifier = Modifier.padding(16.dp))
+            NetworkNodes(showStorage = true)
+        }
     }
 }
 

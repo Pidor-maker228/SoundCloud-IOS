@@ -382,6 +382,7 @@ object StreamPicker {
     }.getOrDefault(false)
 
     fun candidates(track: Track): List<String> = buildList {
+        if (Prefs.directSoundCloud) return@buildList
         val tail = "/stream/${formEncode(track.urn)}"
         if (Prefs.star && Prefs.hqStreaming) Endpoints.serviceHosts("stream-star").forEach { add("$it$tail?hq=true") }
         if (Prefs.star && track.goPlus) Endpoints.serviceHosts("stream-star").forEach { add("$it$tail") }
@@ -389,6 +390,7 @@ object StreamPicker {
     }.distinct()
 
     suspend fun pick(track: Track): String? {
+        if (Prefs.directSoundCloud) return withContext(IoDispatcher) { ScAnon.sourceUrl(track.urn) }
         for (c in candidates(track)) if (ok(c)) return c
         return withContext(IoDispatcher) { runCatching { ScAnon.sourceUrl(track.urn)?.takeIf { !HlsSource.isHls(it) } }.getOrNull() }
     }

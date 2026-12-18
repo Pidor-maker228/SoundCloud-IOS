@@ -140,13 +140,13 @@ object Likes {
     }
 
     fun sync() {
-        val sid = Api.sessionId ?: return
+        val sid = Api.libraryCacheKey() ?: return
         if (Prefs.offline || changes.values.none { !it.sent }) return
         AppScope.scope.launch {
             if (!syncGate.tryLock()) return@launch
             try {
                 val attempted = mutableSetOf<Change>()
-                while (!Prefs.offline && sid == Api.sessionId) {
+                while (!Prefs.offline && sid == Api.libraryCacheKey()) {
                     val edit = locked(lock) { changes.values.firstOrNull { !it.sent && it !in attempted } } ?: break
                     attempted += edit
                     try {
@@ -158,7 +158,7 @@ object Likes {
                         if (edit.liked || e.code != 404) {
                             Logs.add("likes", "sync rejected ${edit.track.urn} (HTTP ${e.code})")
                             locked(lock) {
-                                if (sid == Api.sessionId && changes[edit.track.urn] === edit) {
+                                if (sid == Api.libraryCacheKey() && changes[edit.track.urn] === edit) {
                                     changes = changes - edit.track.urn
                                     urns = if (edit.liked) urns - edit.track.urn else urns + edit.track.urn
                                     persist()
@@ -168,7 +168,7 @@ object Likes {
                         }
                     }
                     locked(lock) {
-                        if (sid == Api.sessionId && changes[edit.track.urn] === edit) {
+                        if (sid == Api.libraryCacheKey() && changes[edit.track.urn] === edit) {
                             changes = changes + (edit.track.urn to edit.copy(sent = true))
                             version++
                             persist()

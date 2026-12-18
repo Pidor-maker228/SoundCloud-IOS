@@ -59,6 +59,11 @@ object Api {
         if (id == null) onSessionCleared()
     }
 
+    internal fun libraryCacheKey(): String? =
+        sessionId ?: if (Prefs.directSoundCloud && Prefs.scWebToken.isNotBlank()) {
+            "direct:${Prefs.scWebToken.hashCode()}"
+        } else null
+
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -102,25 +107,31 @@ object Api {
         }
 
     suspend fun vibeSearch(q: String, limit: Int = 48): VibeSearchResponse =
-        getJson("$API_BASE/search/vibe?q=${enc(q)}&limit=$limit", VibeSearchResponse.serializer())
+        if (Prefs.directSoundCloud) VibeSearchResponse(items = ScAnon.searchTracks(q, 0, limit).collection)
+        else getJson("$API_BASE/search/vibe?q=${enc(q)}&limit=$limit", VibeSearchResponse.serializer())
 
     suspend fun searchTracks(q: String, page: Int = 0, limit: Int = 20): PagedTracks =
-        getJson("$API_BASE/tracks?limit=$limit&page=$page&q=${enc(q)}", PagedTracks.serializer())
+        if (Prefs.directSoundCloud) ScAnon.searchTracks(q, page, limit)
+        else getJson("$API_BASE/tracks?limit=$limit&page=$page&q=${enc(q)}", PagedTracks.serializer())
 
     suspend fun searchPlaylists(q: String, page: Int = 0, limit: Int = 20): PagedPlaylists =
-        getJson("$API_BASE/playlists?limit=$limit&page=$page&q=${enc(q)}", PagedPlaylists.serializer())
+        if (Prefs.directSoundCloud) ScAnon.searchPlaylists(q, page, limit)
+        else getJson("$API_BASE/playlists?limit=$limit&page=$page&q=${enc(q)}", PagedPlaylists.serializer())
 
     suspend fun searchUsers(q: String, page: Int = 0, limit: Int = 20): PagedUsers =
-        getJson("$API_BASE/users?limit=$limit&page=$page&q=${enc(q)}", PagedUsers.serializer())
+        if (Prefs.directSoundCloud) ScAnon.searchUsers(q, page, limit)
+        else getJson("$API_BASE/users?limit=$limit&page=$page&q=${enc(q)}", PagedUsers.serializer())
 
     suspend fun user(urn: String): Artist =
-        getReadyJson("$API_BASE/users/${enc(urn)}", Artist.serializer())
+        if (Prefs.directSoundCloud) ScAnon.user(urn) else getReadyJson("$API_BASE/users/${enc(urn)}", Artist.serializer())
 
     suspend fun userTracks(urn: String, page: Int = 0, limit: Int = 30): PagedTracks =
-        getReadyJson("$API_BASE/users/${enc(urn)}/tracks?limit=$limit&page=$page", PagedTracks.serializer())
+        if (Prefs.directSoundCloud) ScAnon.userTracks(urn, page, limit)
+        else getReadyJson("$API_BASE/users/${enc(urn)}/tracks?limit=$limit&page=$page", PagedTracks.serializer())
 
     suspend fun userPlaylists(urn: String, page: Int = 0, limit: Int = 30): PagedPlaylists =
-        getReadyJson("$API_BASE/users/${enc(urn)}/playlists?limit=$limit&page=$page", PagedPlaylists.serializer())
+        if (Prefs.directSoundCloud) ScAnon.userPlaylists(urn, page, limit)
+        else getReadyJson("$API_BASE/users/${enc(urn)}/playlists?limit=$limit&page=$page", PagedPlaylists.serializer())
 
     suspend fun authLogin(): LoginResponse =
         getJson("$API_BASE/auth/login", LoginResponse.serializer())
@@ -129,10 +140,12 @@ object Api {
         getJson("$API_BASE/auth/login/status?id=${enc(id)}", LoginStatus.serializer(), fresh = true)
 
     suspend fun playlistInfo(urn: String): Playlist =
-        getJson("$API_BASE/playlists/${enc(urn)}", Playlist.serializer())
+        if (Prefs.directSoundCloud) ScAnon.playlist(urn)
+        else getJson("$API_BASE/playlists/${enc(urn)}", Playlist.serializer())
 
     suspend fun trackByUrn(urn: String): Track =
-        getJson("$API_BASE/tracks/${enc(urn)}", Track.serializer()).also {
+        (if (Prefs.directSoundCloud) ScAnon.track(urn)
+        else getJson("$API_BASE/tracks/${enc(urn)}", Track.serializer())).also {
             DurationCache.record(it.urn, maxOf(it.duration, it.full_duration ?: 0L))
         }
 
@@ -194,6 +207,11 @@ object Api {
 
     suspend fun resolve(url: String): ResolveResult? = withContext(IoDispatcher) {
         val clean = normalizeLink(shareUrl(expandShortLink(url)))
+        if (Prefs.directSoundCloud) {
+            return@withContext runCatching { ScAnon.resolve(clean) }
+                .onFailure { Logs.add("link", "direct resolve failed: ${it.message?.take(120)}") }
+                .getOrNull()
+        }
         val track = looksLikeTrack(clean)
         if (track) resolveOnStream(clean)?.let { return@withContext it }
         val viaApi = runCatching { getJson("$API_BASE/resolve?url=${enc(clean)}", ResolveResult.serializer()) }
@@ -225,11 +243,25 @@ object Api {
     }
 
     suspend fun relatedTracks(urn: String, limit: Int = 40, page: Int = 0): PagedTracks =
-        getJson("$API_BASE/tracks/${enc(urn)}/related?limit=$limit&page=$page", PagedTracks.serializer())
+        if (Prefs.directSoundCloud) ScAnon.relatedPage(urn, limit, page)
+        else getJson("$API_BASE/tracks/${enc(urn)}/related?limit=$limit&page=$page", PagedTracks.serializer())
 
     suspend fun tracksByIds(ids: List<String>): List<Track>? {
         if (ids.isEmpty()) return emptyList()
         val out = LinkedHashMap<String, Track>()
+        if (Prefs.directSoundCloud) {
+            for (chunk in ids.distinct().chunked(50)) {
+                val list = runCatching { ScAnon.tracksByIds(chunk) }.getOrNull() ?: return null
+                list.forEach { track ->
+                    DurationCache.record(track.urn, maxOf(track.duration, track.full_duration ?: 0L))
+                    out[track.urn.substringAfterLast(':')] = track
+                }
+            }
+            val result = ids.mapNotNull { out[it.removePrefix("soundcloud:tracks:")] }
+            if (result.isEmpty()) return null
+            if (result.size < ids.size) Logs.add("wave", "batch: ${result.size}/${ids.size} tracks")
+            return result
+        }
         for (chunk in ids.distinct().chunked(50)) {
             val body = runCatching {
                 getJson("$API_BASE/tracks?ids=${chunk.joinToString(",") { enc(it.removePrefix("soundcloud:tracks:")) }}&limit=${chunk.size}&page=0", kotlinx.serialization.json.JsonElement.serializer(), fresh = true)
@@ -385,7 +417,7 @@ object Api {
     private suspend fun localBatch(limit: Int): List<Track> = waveBackup?.batch(limit) ?: emptyList()
 
     internal suspend fun cachedLibraryPage(kind: LibraryPages.ListKind, page: Int, sid: String): LibraryPages.Page? = withContext(IoDispatcher) {
-        if (!Http.ready || sid != sessionId) return@withContext null
+        if (Prefs.directSoundCloud || !Http.ready || sid != sessionId) return@withContext null
         val likes = kind == LibraryPages.ListKind.LIKES
         val offset = page * 50
         val path = if (likes) "/me/likes/tracks?limit=50&page=$page" else "/history?limit=50&offset=$offset"
@@ -433,8 +465,9 @@ object Api {
     }
 
     suspend fun likedTracks(page: Int = 0, limit: Int = 50, fresh: Boolean = false): PagedTracks {
-        val session = sessionId
-        return getReadyJson("$API_BASE/me/likes/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh).also {
+        val session = libraryCacheKey()
+        return (if (Prefs.directSoundCloud) ScAnon.likedTracks(page, limit)
+        else getReadyJson("$API_BASE/me/likes/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh)).also {
             if (limit == 50 && it.snapshotReady) LibraryPages.save(LibraryPages.ListKind.LIKES, page, it.collection, it.has_more, session)
         }
     }
@@ -444,38 +477,51 @@ object Api {
     private val emptyBody get() = HttpBody.EMPTY
 
     suspend fun likeTrack(track: Track, session: String? = sessionId) {
-        mutate("POST", "/likes/tracks/${enc(track.urn)}", jsonBody(json.encodeToString(Track.serializer(), track)), session)
+        if (Prefs.directSoundCloud) ScAnon.favorite(track.urn, playlist = false, liked = true)
+        else mutate("POST", "/likes/tracks/${enc(track.urn)}", jsonBody(json.encodeToString(Track.serializer(), track)), session)
     }
 
     internal suspend fun superlikes(offset: Int): SuperlikesPage =
         getJson("$API_BASE/superlikes?limit=200&offset=$offset", SuperlikesPage.serializer(), fresh = true)
 
     suspend fun unlikeTrack(urn: String, session: String? = sessionId) {
-        mutate("DELETE", "/likes/tracks/${enc(urn)}", null, session)
+        if (Prefs.directSoundCloud) ScAnon.favorite(urn, playlist = false, liked = false)
+        else mutate("DELETE", "/likes/tracks/${enc(urn)}", null, session)
     }
 
     suspend fun myPlaylists(page: Int = 0, limit: Int = 50, fresh: Boolean = false): PagedPlaylists =
-        getReadyJson("$API_BASE/me/playlists?limit=$limit&page=$page", PagedPlaylists.serializer(), fresh)
+        if (Prefs.directSoundCloud) ScAnon.myPlaylists(page, limit)
+        else getReadyJson("$API_BASE/me/playlists?limit=$limit&page=$page", PagedPlaylists.serializer(), fresh)
 
     suspend fun playlistTracks(urn: String, page: Int = 0, limit: Int = 50, fresh: Boolean = false): PagedTracks =
-        getReadyJson("$API_BASE/playlists/${enc(urn)}/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh)
+        if (Prefs.directSoundCloud) ScAnon.playlistTracks(urn, page, limit)
+        else getReadyJson("$API_BASE/playlists/${enc(urn)}/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh)
 
     suspend fun likedPlaylists(page: Int = 0, limit: Int = 50, fresh: Boolean = false): PagedPlaylists =
-        getReadyJson("$API_BASE/me/likes/playlists?limit=$limit&page=$page", PagedPlaylists.serializer(), fresh)
+        if (Prefs.directSoundCloud) ScAnon.likedPlaylists(page, limit)
+        else getReadyJson("$API_BASE/me/likes/playlists?limit=$limit&page=$page", PagedPlaylists.serializer(), fresh)
 
     suspend fun likePlaylist(urn: String) {
-        mutate("POST", "/likes/playlists/${enc(urn)}", emptyBody)
+        if (Prefs.directSoundCloud) ScAnon.favorite(urn, playlist = true, liked = true)
+        else mutate("POST", "/likes/playlists/${enc(urn)}", emptyBody)
     }
 
     suspend fun unlikePlaylist(urn: String) {
-        mutate("DELETE", "/likes/playlists/${enc(urn)}", null)
+        if (Prefs.directSoundCloud) ScAnon.favorite(urn, playlist = true, liked = false)
+        else mutate("DELETE", "/likes/playlists/${enc(urn)}", null)
     }
 
     suspend fun authStatus(): AuthStatus =
-        getJson("$API_BASE/auth/session", AuthStatus.serializer(), fresh = true)
+        if (Prefs.directSoundCloud) {
+            if (Prefs.scWebToken.isBlank()) AuthStatus()
+            else runCatching { ScAnon.meProfile() }.fold(
+                onSuccess = { AuthStatus(authenticated = true, username = it.username) },
+                onFailure = { if (it is kotlinx.coroutines.CancellationException) throw it else AuthStatus() },
+            )
+        } else getJson("$API_BASE/auth/session", AuthStatus.serializer(), fresh = true)
 
     suspend fun me(fresh: Boolean = false): MeProfile =
-        getJson("$API_BASE/me", MeProfile.serializer(), fresh)
+        if (Prefs.directSoundCloud) ScAnon.meProfile() else getJson("$API_BASE/me", MeProfile.serializer(), fresh)
 
     suspend fun latestRelease(ios: Boolean = false): ReleaseInfo? = withContext(IoDispatcher) {
         val repo = if (ios) "SoundCloud-iOS" else "SoundCloud-Android"
@@ -558,6 +604,16 @@ object Api {
     }
 
     suspend fun sessionValid(): Boolean? = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) {
+            if (Prefs.scWebToken.isBlank()) return@withContext false
+            return@withContext try {
+                ScAnon.authValid()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (neverReachedServer(e)) null else false
+            }
+        }
         val sid = sessionId ?: return@withContext false
         var uncertain = false
         var answered = false
@@ -576,9 +632,11 @@ object Api {
     }
 
     suspend fun subscription(): Subscription =
-        getJson("$API_BASE/me/subscription", Subscription.serializer())
+        if (Prefs.directSoundCloud) Subscription(premium = Prefs.star)
+        else getJson("$API_BASE/me/subscription", Subscription.serializer())
 
     suspend fun healthOk(): Boolean = withContext(IoDispatcher) {
+        if (Prefs.directSoundCloud) return@withContext runCatching { ScAnon.connectionOk() }.getOrDefault(false)
         runCatching {
             Http.execute(HttpRequest("$CONTROL_BASE/health", headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.PROBE, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
@@ -667,6 +725,7 @@ object Api {
     }
 
     suspend fun webProfiles(urn: String): List<WebProfile> {
+        if (Prefs.directSoundCloud) return ScAnon.webProfiles(urn)
         val root = getReadyJson("$API_BASE/users/${enc(urn)}/web-profiles", kotlinx.serialization.json.JsonElement.serializer())
         return decodeWebProfiles(root)
     }

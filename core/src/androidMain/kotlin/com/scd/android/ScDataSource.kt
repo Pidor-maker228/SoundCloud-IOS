@@ -401,6 +401,10 @@ class ScDataSource(private val client: OkHttpClient) : BaseDataSource(true) {
     private fun candidates(requested: String, urn: String?, pinned: String? = null): Sequence<String> = sequence {
         val isStream = requested.contains("/stream/")
         val seen = mutableSetOf<String>()
+        if (Prefs.directSoundCloud && isStream && urn != null) {
+            ScAnon.sourceUrl(urn)?.let { yield(it) }
+            return@sequence
+        }
         if (pinned != null && !isBadSource(pinned)) {
             seen.add(pinned)
             yield(pinned)

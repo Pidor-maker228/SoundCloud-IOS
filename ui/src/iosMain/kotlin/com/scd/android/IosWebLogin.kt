@@ -13,6 +13,7 @@ import org.jetbrains.compose.resources.stringResource
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
+import platform.Foundation.NSHTTPCookie
 import platform.UIKit.*
 import platform.UIKit.UIBarButtonItem
 import platform.UIKit.UIColor
@@ -101,6 +102,21 @@ class WebLoginSheet(
     fun load(url: String) {
         val u = NSURL.URLWithString(url) ?: return
         web?.loadRequest(NSURLRequest.requestWithURL(u))
+    }
+
+    fun soundCloudOAuthToken(onToken: (String?) -> Unit) {
+        val view = web ?: return onToken(null)
+        view.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies ->
+            val token = cookies.orEmpty().filterIsInstance<NSHTTPCookie>().firstNotNullOfOrNull { cookie ->
+                val domain = cookie.domain.lowercase().removePrefix(".")
+                cookie.value.takeIf {
+                    cookie.name == "oauth_token" &&
+                        (domain == "soundcloud.com" || domain.endsWith(".soundcloud.com")) &&
+                        it.isNotBlank()
+                }
+            }
+            onToken(token)
+        }
     }
 
     fun close() {

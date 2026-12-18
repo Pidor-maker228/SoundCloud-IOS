@@ -9,6 +9,8 @@ class OfflineLibraryTest {
         val previous = Api.sessionId
         val engine = if (Http.ready) Http.engine else null
         Prefs.init(MemorySettings())
+        val previousDirect = Prefs.directSoundCloud
+        Prefs.changeDirectSoundCloud(false)
         Api.storeSession("paged-likes")
         Likes.init(MemorySettings())
         val pages = mutableListOf<Int>()
@@ -31,6 +33,7 @@ class OfflineLibraryTest {
             Api.storeSession(previous)
             Library.reset()
             Likes.reset()
+            Prefs.changeDirectSoundCloud(previousDirect)
             if (engine != null) Http.engine = engine
             else Http::class.java.getDeclaredField("engine").apply { isAccessible = true }.set(null, null)
         }
@@ -39,6 +42,9 @@ class OfflineLibraryTest {
     @Test fun importsThePreviousSessionsCachedPageWithoutGoingOnline() = runBlocking {
         val previousSession = Api.sessionId
         val previousEngine = if (Http.ready) Http.engine else null
+        Prefs.init(MemorySettings())
+        val previousDirect = Prefs.directSoundCloud
+        Prefs.changeDirectSoundCloud(false)
         Api.storeSession("upgrade-test")
         Likes.init(MemorySettings())
         val requests = mutableListOf<HttpRequest>()
@@ -60,6 +66,7 @@ class OfflineLibraryTest {
         } finally {
             Api.storeSession(previousSession)
             Likes.reset()
+            Prefs.changeDirectSoundCloud(previousDirect)
             if (previousEngine != null) Http.engine = previousEngine
             else Http::class.java.getDeclaredField("engine").apply { isAccessible = true }.set(null, null)
         }
@@ -71,6 +78,8 @@ class OfflineLibraryTest {
         val previousEngine = if (Http.ready) Http.engine else null
         val requests = java.util.concurrent.CopyOnWriteArrayList<HttpRequest>()
         Prefs.init(MemorySettings())
+        val previousDirect = Prefs.directSoundCloud
+        Prefs.changeDirectSoundCloud(false)
         Api.storeSession("like-sync-test")
         Likes.init(store)
         Prefs.setOfflineMode(true)
@@ -101,6 +110,7 @@ class OfflineLibraryTest {
             Api.storeSession(previousSession)
             Likes.reset()
             Prefs.setOfflineMode(false)
+            Prefs.changeDirectSoundCloud(previousDirect)
             if (previousEngine != null) Http.engine = previousEngine
             else Http::class.java.getDeclaredField("engine").apply { isAccessible = true }.set(null, null)
         }

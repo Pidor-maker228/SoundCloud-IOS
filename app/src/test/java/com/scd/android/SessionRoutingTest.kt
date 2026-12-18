@@ -15,6 +15,9 @@ class SessionRoutingTest {
     @Test fun ambiguousResponsesNeverInvalidateASession() = runBlocking {
         val previousEngine = if (Http.ready) Http.engine else null
         val previousSession = Api.sessionId
+        Prefs.init(MemorySettings())
+        val previousDirect = Prefs.directSoundCloud
+        Prefs.changeDirectSoundCloud(false)
         var status = 200
         var body = "{}"
         var requestedPath = ""
@@ -46,6 +49,7 @@ class SessionRoutingTest {
         } finally {
             if (previousEngine != null) Http.engine = previousEngine
             Api.storeSession(previousSession)
+            Prefs.changeDirectSoundCloud(previousDirect)
         }
     }
 }
