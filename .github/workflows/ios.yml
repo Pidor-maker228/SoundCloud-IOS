@@ -40,6 +40,8 @@ jobs:
         run: xcodegen generate
 
       - name: Build app
+        env:
+          GRADLE_OPTS: -Xmx8g
         run: |
           set -o pipefail
           chmod +x gradlew
