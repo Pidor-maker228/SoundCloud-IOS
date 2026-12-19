@@ -11,7 +11,7 @@ permissions:
 jobs:
   ipa:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ipa]')
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +23,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Tools
-        run: brew install xcodegen ldid
+        run: |
+          install_tool() {
+            formula="$1"
+            binary="$2"
+            if ! command -v "$binary" >/dev/null 2>&1; then
+              brew install "$formula" || brew link --overwrite "$formula"
+            fi
+            command -v "$binary" >/dev/null 2>&1
+          }
+          install_tool xcodegen xcodegen
+          install_tool ldid ldid
 
       - name: Generate Xcode project
         working-directory: iosApp

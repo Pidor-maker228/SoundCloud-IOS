@@ -335,7 +335,7 @@ object ScAnon {
         }
         val result = decodeObject(body, fallback, ResolveResult.serializer())
         if (result.urn.startsWith("soundcloud:tracks:")) {
-            lastResolvedTrack = runCatching { decodeObject(body, "track", Track.serializer()) }.getOrNull()
+            Api.lastResolvedTrack = runCatching { decodeObject(body, "track", Track.serializer()) }.getOrNull()
         }
         return result
     }
