@@ -151,7 +151,7 @@ object Api {
 
     @Volatile
     var lastResolvedTrack: Track? = null
-        private set
+        internal set
 
     private suspend fun expandShortLink(url: String): String {
         val host = url.substringAfter("://").substringBefore('/').lowercase()
